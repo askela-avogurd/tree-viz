@@ -1,0 +1,52 @@
+[
+    {
+        "id": 1,
+        "parent_id": null,
+        "value": 1
+    },
+    {
+        "id": 2,
+        "parent_id": 1,
+        "value": 2
+    },
+    {
+        "id": 3,
+        "parent_id": 1,
+        "value": 3
+    },
+    {
+        "id": 4,
+        "parent_id": 2,
+        "value": 4
+    },
+    {
+        "id": 5,
+        "parent_id": 2,
+        "value": 5
+    },
+    {
+        "id": 6,
+        "parent_id": 3,
+        "value": 6
+    },
+    {
+        "id": 7,
+        "parent_id": 3,
+        "value": 7
+    },
+    {
+        "id": 8,
+        "parent_id": 4,
+        "value": 8
+    },
+    {
+        "id": 9,
+        "parent_id": 4,
+        "value": 9
+    },
+    {
+        "id": 10,
+        "parent_id": 5,
+        "value": 10
+    }
+]
