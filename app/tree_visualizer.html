@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Визуализатор бинарных деревьев</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="libs\sql-wasm.js"></script>
+    <script src="libs\d3.v7.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --surface-light: #334155;
+            --text: #f1f5f9;
+            --text-muted: #94a3b8;
+            --accent: #38bdf8;
+            --accent-hover: #0ea5e9;
+            --success: #4ade80;
+            --danger: #f87171;
+            --warning: #fbbf24;
+            --border: #475569;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-shrink: 0;
+            z-index: 100;
+        }
+        .header h1 {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--accent);
+            white-space: nowrap;
+        }
+        .header .subtitle {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-left: 8px;
+        }
+        .toolbar {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .btn {
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+        .btn:hover { background: var(--border); border-color: var(--accent); }
+        .btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+        .btn.primary:hover { background: var(--accent-hover); }
+        .btn.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+        .btn.danger:hover { background: rgba(248, 113, 113, 0.1); }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .file-input-wrapper {
+            position: relative;
+            overflow: hidden;
+            display: inline-block;
+        }
+        .file-input-wrapper input[type=file] {
+            position: absolute;
+            left: 0; top: 0;
+            opacity: 0;
+            cursor: pointer;
+            width: 100%; height: 100%;
+        }
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+        .sidebar {
+            width: 250px;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            transition: width 0.3s;
+        }
+        .sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .sidebar-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+        }
+        .panel {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+        .panel-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .schema-info {
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+        .schema-info code {
+            background: var(--surface-light);
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: var(--accent);
+            font-family: 'Consolas', monospace;
+        }
+        .table-list {
+            list-style: none;
+        }
+        .table-list li {
+            padding: 8px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: background 0.2s;
+        }
+        .table-list li:hover { background: var(--surface-light); }
+        .table-list li.active { background: rgba(56, 189, 248, 0.15); color: var(--accent); }
+        .table-list li .badge {
+            font-size: 11px;
+            background: var(--surface-light);
+            padding: 2px 8px;
+            border-radius: 12px;
+            color: var(--text-muted);
+        }
+        .tree-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            font-size: 12px;
+        }
+        .stat-item {
+            background: var(--surface-light);
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--accent);
+            display: block;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+        .viz-container {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+        }
+        #tree-svg {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        #tree-svg:active { cursor: grabbing; }
+        .node circle {
+            fill: var(--surface);
+            stroke: var(--accent);
+            stroke-width: 2px;
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+        .node:hover circle {
+            fill: var(--accent);
+            stroke: var(--accent-hover);
+            filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.5));
+        }
+        .node.selected circle {
+            fill: var(--warning);
+            stroke: var(--warning);
+            stroke-width: 3px;
+        }
+        .node text {
+            font-size: 13px;
+            fill: var(--text);
+            text-anchor: middle;
+            dominant-baseline: central;
+            pointer-events: none;
+            font-weight: 500;
+        }
+        .node:hover text { fill: var(--bg); font-weight: 700; }
+        .node .node-id {
+            font-size: 10px;
+            fill: var(--text-muted);
+        }
+        .link {
+            fill: none;
+            stroke: var(--border);
+            stroke-width: 1.5px;
+            transition: stroke 0.3s;
+        }
+        .link.highlighted {
+            stroke: var(--accent);
+            stroke-width: 2.5px;
+            filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.3));
+        }
+        .context-menu {
+            position: absolute;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px 0;
+            min-width: 180px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+            z-index: 1000;
+            display: none;
+        }
+        .context-menu-item {
+            padding: 10px 16px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: background 0.15s;
+        }
+        .context-menu-item:hover { background: var(--surface-light); }
+        .context-menu-item.delete { color: var(--danger); }
+        .context-menu-item.delete:hover { background: rgba(248, 113, 113, 0.1); }
+        .context-menu-divider {
+            height: 1px;
+            background: var(--border);
+            margin: 6px 0;
+        }
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            backdrop-filter: blur(4px);
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+            width: 90%;
+            max-width: 480px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+        }
+        .modal h3 {
+            margin-bottom: 16px;
+            color: var(--accent);
+            font-size: 18px;
+        }
+        .form-group {
+            margin-bottom: 16px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+        }
+        .form-group input, .form-group select {
+            width: 100%;
+            padding: 10px 14px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .form-group input:focus, .form-group select:focus {
+            border-color: var(--accent);
+        }
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 3000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .toast {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-left: 4px solid var(--accent);
+            padding: 14px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            animation: slideIn 0.3s ease;
+            max-width: 320px;
+            font-size: 13px;
+        }
+        .toast.success { border-left-color: var(--success); }
+        .toast.error { border-left-color: var(--danger); }
+        .toast.warning { border-left-color: var(--warning); }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            to { opacity: 0; transform: translateX(100%); }
+        }
+        .empty-state {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            text-align: center;
+            padding: 40px;
+        }
+        .empty-state-icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+            opacity: 0.3;
+        }
+        .empty-state h2 {
+            font-size: 24px;
+            margin-bottom: 12px;
+            color: var(--text);
+        }
+        .empty-state p {
+            max-width: 400px;
+            line-height: 1.6;
+            font-size: 14px;
+        }
+        .tooltip {
+            position: absolute;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 10px 14px;
+            border-radius: 6px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 500;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            display: none;
+            max-width: 250px;
+        }
+        .zoom-controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 4px;
+            z-index: 50;
+        }
+        .zoom-btn {
+            width: 36px; height: 36px;
+            background: none;
+            border: none;
+            color: var(--text);
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+        }
+        .zoom-btn:hover { background: var(--surface-light); }
+        @media (max-width: 768px) {
+            .sidebar { position: absolute; z-index: 90; height: 100%; }
+            .header { flex-wrap: wrap; }
+            .toolbar { width: 100%; margin-top: 8px; }
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: var(--surface-light); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--border); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1> TreeViz <span class="subtitle">Визуализация бинарных деревьев</span></h1>
+        <div class="toolbar">
+            <div class="file-input-wrapper">
+                <button class="btn primary">Загрузить из БД</button>
+                <input type="file" id="db-file-input" accept=".db,.sqlite,.sqlite3" />
+            </div>
+            <div class="file-input-wrapper">
+                <button class="btn">Загрузить из JSON</button>
+                <input type="file" id="json-file-input" accept=".json" />
+            </div>
+            <button class="btn" id="btn-new-tree" onclick="createNewTree()">+ Новое дерево</button>
+            <button class="btn" id="btn-export-json" onclick="exportJSON()" disabled>Загрузить в JSON</button>
+            <button class="btn" id="btn-export-sql" onclick="exportSQL()" disabled>Сохранить в БД</button>
+            <button class="btn danger" id="btn-clear" onclick="clearAll()">Очистить</button>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <span>Панель управления</span>
+            </div>
+            <div class="sidebar-content">
+                <div class="panel">
+                    <div class="panel-title">Схема базы данных</div>
+                    <div class="schema-info" id="schema-info">
+                        <p>База данных не загружена.</p>
+                        <p style="margin-top:8px">Ожидаемая структура:</p>
+                        <code style="display:block;margin-top:8px;padding:8px">
+                            id INTEGER PK<br>
+                            parent_id INTEGER FK → id<br>
+                            value TEXT
+                        </code>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panel-title">Таблицы</div>
+                    <ul class="table-list" id="table-list">
+                        <li style="color:var(--text-muted);font-style:italic">Нет данных</li>
+                    </ul>
+                </div>
+                <div class="panel" id="tree-info-panel" style="display:none">
+                    <div class="panel-title">Информация о дереве</div>
+                    <div class="tree-stats" id="tree-stats">
+                        <div class="stat-item"><span class="stat-value" id="stat-nodes">0</span><span class="stat-label">Узлов</span></div>
+                        <div class="stat-item"><span class="stat-value" id="stat-depth">0</span><span class="stat-label">Глубина</span></div>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panel-title">Управление</div>
+                    <div style="font-size:12px;color:var(--text-muted);line-height:1.8">
+                        <p><strong>ЛКМ</strong> — выбор узла</p>
+                        <p><strong>ПКМ</strong> — контекстное меню</p>
+                        <p><strong>Колёсико</strong> — масштаб</p>
+                        <p><strong>Двойной клик</strong> — редактирование значения узла</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="viz-container" id="viz-container">
+            <div class="empty-state" id="empty-state">
+                <h2>Дерево не загружено</h2>
+                <p>Загрузите SQLite (.db) или JSON, либо создайте новое дерево.</p>
+            </div>
+            <svg id="tree-svg"></svg>
+            <div class="zoom-controls">
+                <button class="zoom-btn" onclick="zoomIn()">+</button>
+                <button class="zoom-btn" onclick="zoomOut()">−</button>
+                <button class="zoom-btn" onclick="resetZoom()">⟲</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="context-menu" id="context-menu">
+        <div class="context-menu-item" onclick="addChild('left')"><span>&larr;</span> Левый потомок</div>
+        <div class="context-menu-item" onclick="addChild('right')"><span>&rarr;</span> Правый потомок</div>
+        <div class="context-menu-divider"></div>
+        <div class="context-menu-item" onclick="editNodeValue()">Изменить значение</div>
+        <div class="context-menu-item delete" onclick="deleteNode()">Удалить узел</div>
+    </div>
+
+    <div class="modal-overlay" id="modal-overlay">
+        <div class="modal">
+            <h3 id="modal-title">Добавить узел</h3>
+            <div class="form-group">
+                <label>Значение узла</label>
+                <input type="text" id="node-value-input" placeholder="Введите значение..." />
+            </div>
+            <div class="modal-actions">
+                <button class="btn" onclick="closeModal()">Отмена</button>
+                <button class="btn primary" onclick="confirmModal()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="save-modal-overlay">
+        <div class="modal">
+            <h3>Сохранить в базу данных</h3>
+            <div class="form-group">
+                <label>Имя таблицы</label>
+                <input type="text" id="save-table-name" value="binary_tree"/>
+            </div>
+            <div class="form-group">
+                <label>Формат</label>
+                <span>Список смежности (parent_id)</span>
+            </div>
+            <div class="modal-actions">
+                <button class="btn" onclick="closeSaveModal()">Отмена</button>
+                <button class="btn primary" onclick="confirmSaveToDB()">Сохранить .db</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toast-container"></div>
+    <div class="tooltip" id="tooltip"></div>
+
+    <script>
+        // Переменные-состояния.
+        let initialTransform = null;
+        let SQL = null;
+        let db = null;
+        let rootData = null;
+        let currentTree = null;
+        let rawData = [];
+        let selectedNodeId = null;
+        let contextMenuNodeId = null;
+        let nextId = 1;
+        let svg, g, zoomBehavior;
+        let width, height;
+        let sqlInitialized = false;
+
+        const NODE_RADIUS = 22;
+        const LEVEL_HEIGHT = 70;
+
+        // Инициализация.
+        document.addEventListener('DOMContentLoaded', () => {
+            initSVG();
+            setupEventListeners();
+            initSQL();
+        });
+
+        async function initSQL() {
+            if (sqlInitialized) return;
+            try {
+                SQL = await initSqlJs({
+                    locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+                });
+                sqlInitialized = true;
+                console.log('SQL.js initialized');
+            } catch (err) {
+                console.error('SQL.js init failed:', err);
+                showToast('SQL.js недоступен. Режим JSON.', 'warning');
+            }
+        }
+
+        async function ensureSQL() {
+            if (!sqlInitialized) await initSQL();
+            if (!sqlInitialized) throw new Error('SQL.js не инициализирован');
+            return SQL;
+        }
+
+        function initSVG() {
+            const container = document.getElementById('viz-container');
+            width = container.clientWidth;
+            height = container.clientHeight;
+            svg = d3.select('#tree-svg').attr('width', width).attr('height', height);
+            g = svg.append('g');
+            zoomBehavior = d3.zoom()
+                .scaleExtent([0.1, 3])
+                .on('zoom', (event) => { g.attr('transform', event.transform); });
+            svg.call(zoomBehavior).on('dblclick.zoom', null);
+            window.addEventListener('resize', () => {
+                width = container.clientWidth;
+                height = container.clientHeight;
+                svg.attr('width', width).attr('height', height);
+                if (currentTree) renderTree();
+            });
+        }
+
+        function setupEventListeners() {
+            document.getElementById('db-file-input').addEventListener('change', handleDBFile);
+            document.getElementById('json-file-input').addEventListener('change', handleJSONFile);
+            document.addEventListener('click', (e) => { if (!e.target.closest('.context-menu')) hideContextMenu(); });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') { closeModal(); closeSaveModal(); hideContextMenu(); }
+            });
+        }
+
+        // Работа с БД.
+        async function handleDBFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                showToast('Загрузка БД...', 'info');
+                await ensureSQL();
+                const arrayBuffer = await file.arrayBuffer();
+                db = new SQL.Database(new Uint8Array(arrayBuffer));
+                showToast('БД загружена!', 'success');
+                updateSchemaInfo();
+                loadTables();
+                document.getElementById('btn-export-sql').disabled = false;
+            } catch (err) {
+                showToast('Ошибка БД: ' + err.message, 'error');
+                console.error(err);
+            }
+        }
+
+        function updateSchemaInfo() {
+            const info = document.getElementById('schema-info');
+            if (!db) { info.innerHTML = '<p>База данных не загружена.</p>'; return; }
+            try {
+                const result = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+                if (!result || !result[0] || !result[0].values || result[0].values.length === 0) {
+                    info.innerHTML = '<p>БД загружена, таблиц не найдено.</p>';
+                } else {
+                    const names = result[0].values.map(r => r[0]);
+                    info.innerHTML = `<p>Таблиц: <strong>${names.length}</strong></p><ul style="margin-top:4px;padding-left:16px">${names.map(n => `<li><code>${n}</code></li>`).join('')}</ul>`;
+                }
+            } catch (e) { info.innerHTML = `<p style="color:var(--danger)">Ошибка: ${e.message}</p>`; }
+        }
+
+        function loadTables() {
+            const list = document.getElementById('table-list');
+            if (!db) { list.innerHTML = '<li style="color:var(--text-muted);font-style:italic">Нет данных</li>'; return; }
+            try {
+                const result = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+                if (!result || !result[0] || !result[0].values || result[0].values.length === 0) {
+                    list.innerHTML = '<li style="color:var(--text-muted);font-style:italic">Таблицы не найдены</li>';
+                    return;
+                }
+                list.innerHTML = '';
+                result[0].values.forEach(([name]) => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `<span>${name}</span><span class="badge">таблица</span>`;
+                    li.onclick = () => loadTreeFromTable(name, li);
+                    list.appendChild(li);
+                });
+            } catch (e) { list.innerHTML = `<li style="color:var(--danger)">Ошибка: ${e.message}</li>`; }
+        }
+        // Загрузка из БД.
+        function loadTreeFromTable(tableName, element) {
+            if (!db) return;
+            document.querySelectorAll('.table-list li').forEach(li => li.classList.remove('active'));
+            element.classList.add('active');
+            try {
+                const pragma = db.exec(`PRAGMA table_info(${tableName})`);
+                if (!pragma || !pragma[0]) { showToast('Ошибка структуры таблицы', 'error'); return; }
+                const columns = pragma[0].values.map(r => r[1].toLowerCase());
+                const idCol = columns.find(c => c === 'id') || columns[0];
+                const parentCol = columns.find(c => c.includes('parent')) || null;
+                const leftCol = columns.find(c => c.includes('left') && !c.includes('key')) || null;
+                const rightCol = columns.find(c => c.includes('right') && !c.includes('key')) || null;
+                const valueCol = columns.find(c => ['value','name','label','data','val'].includes(c)) || columns.find(c => !['id',parentCol,leftCol,rightCol].includes(c));
+
+                let query;
+                if (parentCol) query = `SELECT ${idCol} as id, ${parentCol} as parent_id, ${valueCol ? valueCol+' as value' : "'' as value"} FROM ${tableName}`;
+                else if (leftCol && rightCol) query = `SELECT ${idCol} as id, ${leftCol} as left_child, ${rightCol} as right_child, ${valueCol ? valueCol+' as value' : "'' as value"} FROM ${tableName}`;
+                else { showToast('Нужен parent_id или left_child/right_child', 'error'); return; }
+
+                const result = db.exec(query);
+                if (!result || result.length === 0) { showToast('Таблица пуста', 'warning'); return; }
+
+                const rows = result[0].values;
+                const headers = result[0].columns;
+                rawData = rows.map(row => { const o = {}; headers.forEach((h,i) => o[h] = row[i]); return o; });
+
+                rootData = buildTreeFromAdjacency(rawData);
+                if (!rootData) { showToast('Корень не найден', 'error'); return; }
+
+                currentTree = d3.hierarchy(rootData);
+                updateStats();
+                renderTree();
+                document.getElementById('empty-state').style.display = 'none';
+                document.getElementById('tree-info-panel').style.display = 'block';
+                document.getElementById('btn-export-json').disabled = false;
+                document.getElementById('btn-export-sql').disabled = false;
+                showToast(`Загружено ${rawData.length} узлов`, 'success');
+            } catch (err) { showToast('Ошибка: ' + err.message, 'error'); console.error(err); }
+        }
+
+        // Построение дерева из списка смежности.
+        function buildTreeFromAdjacency(data) {
+            const map = new Map();
+            let root = null;
+            data.forEach(row => {
+                map.set(row.id, { id: row.id, value: row.value || `Node ${row.id}`, children: [] });
+            });
+            data.forEach(row => {
+                const node = map.get(row.id);
+                const pid = row.parent_id;
+                if (pid === null || pid === undefined) root = node;
+                else {
+                    const parent = map.get(pid);
+                    if (parent) parent.children.push(node);
+                    else root = node;
+                }
+            });
+            if (!root && map.size > 0) root = map.values().next().value;
+
+            map.forEach(node => {
+                if (node.children.length > 2) {
+                    showToast(`Дерево не отвечает бинарному ограничению: узел ${node.id} имеет ${node.children.length} детей`, 'error');
+                    root = null;
+                    return;
+                }
+            });
+            
+            return root;
+        }
+
+        // Загрузка из JSON.
+        async function handleJSONFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                const data = JSON.parse(await file.text());
+                if (Array.isArray(data)) {
+                    rawData = data;
+                    rootData = buildTreeFromAdjacency(rawData);
+                } else {
+                    rootData = data;
+                    rawData = treeToAdjacencyFlat(rootData);
+                }
+                if (!rootData) { showToast('Не удалось построить дерево', 'error'); return; }
+                currentTree = d3.hierarchy(rootData);
+                updateStats();
+                renderTree();
+                document.getElementById('empty-state').style.display = 'none';
+                document.getElementById('tree-info-panel').style.display = 'block';
+                document.getElementById('btn-export-json').disabled = false;
+                document.getElementById('btn-export-sql').disabled = false;
+                showToast('JSON загружен!', 'success');
+            } catch (err) { showToast('Ошибка JSON: ' + err.message, 'error'); }
+        }
+
+        // Отрисовка дерева.
+        function renderTree() {
+            if (!currentTree) return;
+            g.selectAll('*').remove();
+            
+            const treeLayout = d3.tree()
+                .nodeSize([NODE_RADIUS * 3, LEVEL_HEIGHT])
+                .separation((a, b) => (a.parent === b.parent ? 1 : 1.5));
+
+            treeLayout(currentTree);
+
+            const bounds = getTreeBounds(currentTree);
+            initialTransform = d3.zoomIdentity
+                .translate(width/2 - (bounds.minX + bounds.maxX)/2, 90)
+                .scale(1);
+
+            svg.transition().duration(750).call(zoomBehavior.transform, initialTransform);
+
+            g.selectAll('.link')
+                .data(currentTree.links())
+                .enter().append('path')
+                .attr('class', 'link')
+                .attr('d', d3.linkVertical().x(d => d.x).y(d => d.y))
+                .attr('id', d => `link-${d.source.data.id}-${d.target.data.id}`);
+
+            const nodes = g.selectAll('.node')
+                .data(currentTree.descendants(), d => d.data.id)
+                .enter().append('g')
+                .attr('class', d => `node ${d.data.id === selectedNodeId ? 'selected' : ''}`)
+                .attr('transform', d => `translate(${d.x},${d.y})`)
+                .attr('data-id', d => d.data.id)
+                .on('click', (event, d) => selectNode(d.data.id))
+                .on('contextmenu', (event, d) => showContextMenu(event, d.data.id))
+                .on('dblclick', (event, d) => editNodeInline(d))
+                .on('mouseenter', (event, d) => showTooltip(event, d))
+                .on('mouseleave', hideTooltip);
+
+            nodes.append('circle')
+                .attr('r', 0)
+                .transition().duration(500)
+                .attr('r', NODE_RADIUS);
+
+            nodes.append('text')
+                .text(d => truncateText(d.data.value, 8))
+                .attr('dy', '0.1em')
+                .style('opacity', 0)
+                .transition().delay(200).duration(400)
+                .style('opacity', 1);
+
+            nodes.append('text')
+                .attr('class', 'node-id')
+                .text(d => `#${d.data.id}`)
+                .attr('dy', '-1.5em')
+                .style('opacity', 0)
+                .transition().delay(300).duration(400)
+                .style('opacity', 0.7);
+
+
+            const maxId = Math.max(...currentTree.descendants().map(d => d.data.id));
+            nextId = maxId + 1;
+
+            console.log('Rendered', currentTree.descendants().length, 'nodes');
+        }
+
+        function getTreeBounds(root) {
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            root.descendants().forEach(d => {
+                minX = Math.min(minX, d.x); maxX = Math.max(maxX, d.x);
+                minY = Math.min(minY, d.y); maxY = Math.max(maxY, d.y);
+            });
+            return { minX, maxX, minY, maxY };
+        }
+
+        function truncateText(text, maxLen) {
+            const s = String(text);
+            return s.length > maxLen ? s.slice(0, maxLen - 1) + '…' : s;
+        }
+
+        // Интерактив.
+        function selectNode(id) {
+            selectedNodeId = id;
+            d3.selectAll('.node').classed('selected', d => d.data.id === id);
+            d3.selectAll('.link').classed('highlighted', false);
+            if (currentTree) {
+                const node = currentTree.descendants().find(d => d.data.id === id);
+                if (node) {
+                    let current = node;
+                    while (current.parent) {
+                        d3.select(`#link-${current.parent.data.id}-${current.data.id}`).classed('highlighted', true);
+                        current = current.parent;
+                    }
+                }
+            }
+        }
+
+        function showContextMenu(event, nodeId) {
+            event.preventDefault();
+            contextMenuNodeId = nodeId;
+            const menu = document.getElementById('context-menu');
+            const node = currentTree?.descendants().find(d => d.data.id === nodeId);
+            const canAddLeft = !node || !node.children || node.children.length === 0 || (node.children.length === 1 && node.children[0].data.position !== 'left');
+            const canAddRight = !node || !node.children || node.children.length === 0 || (node.children.length === 1 && node.children[0].data.position !== 'right');
+            const items = menu.querySelectorAll('.context-menu-item');
+            items[0].style.display = canAddLeft ? 'flex' : 'none';
+            items[1].style.display = canAddRight ? 'flex' : 'none';
+            menu.style.left = `${event.pageX}px`;
+            menu.style.top = `${event.pageY}px`;
+            menu.style.display = 'block';
+        }
+
+        function hideContextMenu() {
+            document.getElementById('context-menu').style.display = 'none';
+            contextMenuNodeId = null;
+        }
+
+        // всплывающее окошко с информаццией об узле.
+        function showTooltip(event, d) {
+            const tooltip = document.getElementById('tooltip');
+            tooltip.innerHTML = `<strong>ID:</strong> ${d.data.id}<br><strong>Значение:</strong> ${d.data.value}<br><strong>Глубина:</strong> ${d.depth}<br><strong>Потомков:</strong> ${d.children ? d.children.length : 0}`;
+            tooltip.style.left = `${event.pageX + 15}px`;
+            tooltip.style.top = `${event.pageY + 15}px`;
+            tooltip.style.display = 'block';
+        }
+        function hideTooltip() {
+            document.getElementById('tooltip').style.display = 'none';
+        }
+
+        // Редактирование узла.
+        function addChild(position) {
+            if (!contextMenuNodeId || !rootData) {
+                showToast('Ошибка: узел не выбран', 'error');
+                return;
+            }
+
+            // сохранение parentId перед сокрытием контекстного меню (очищает contextMenuNodeId).
+            const parentId = contextMenuNodeId;
+            hideContextMenu();
+
+            const modal = document.getElementById('modal-overlay');
+            document.getElementById('modal-title').textContent = position === 'left' ? 'Левый потомок' : 'Правый потомок';
+            document.getElementById('node-value-input').value = '';
+            modal.classList.add('active');
+            modal.dataset.mode = 'add';
+            modal.dataset.position = position;
+            modal.dataset.parentId = parentId;
+            document.getElementById('node-value-input').focus();
+        }
+
+        function editNodeValue() {
+            if (!contextMenuNodeId || !rootData) return;
+            const targetId = contextMenuNodeId;  // сохранение перед очисткой.
+            hideContextMenu();
+            const node = findNodeInTree(rootData, targetId);
+            if (!node) return;
+            const modal = document.getElementById('modal-overlay');
+            document.getElementById('modal-title').textContent = 'Изменить значение';
+            document.getElementById('node-value-input').value = node.value;
+            modal.classList.add('active');
+            modal.dataset.mode = 'edit';
+            modal.dataset.targetId = targetId;
+            document.getElementById('node-value-input').focus();
+        }
+
+        function editNodeInline(d) {
+            const modal = document.getElementById('modal-overlay');
+            document.getElementById('modal-title').textContent = 'Изменить значение';
+            document.getElementById('node-value-input').value = d.data.value;
+            modal.classList.add('active');
+            modal.dataset.mode = 'edit-inline';
+            modal.dataset.targetId = d.data.id;
+            document.getElementById('node-value-input').focus();
+        }
+
+        // Удаление узла.
+        function deleteNode() {
+            if (!contextMenuNodeId || !rootData) return;
+            const targetId = contextMenuNodeId;  // сохранение перед очисткой.
+            hideContextMenu();
+
+            if (targetId === rootData.id) {
+                showToast('Нельзя удалить корневой узел', 'warning');
+                return;
+            }
+            if (!confirm('Удалить узел и всех потомков?')) return;
+
+            console.log('Deleting node', targetId, 'from tree');
+            const deleted = deleteNodeFromTree(rootData, targetId);
+            console.log('Delete result:', deleted);
+
+            if (!deleted) {
+                showToast('Узел не найден в дереве', 'error');
+                return;
+            }
+
+            currentTree = d3.hierarchy(rootData);
+            selectedNodeId = null;
+            updateStats();
+            renderTree();
+            showToast('Узел удалён', 'success');
+        }
+
+        function deleteNodeFromTree(root, targetId) {
+            if (!root || !root.children) return false;
+            const idx = root.children.findIndex(c => c.id === targetId);
+            if (idx !== -1) {
+                console.log('Found node', targetId, 'in children of', root.id, 'at index', idx);
+                root.children.splice(idx, 1);
+                return true;
+            }
+            for (const child of root.children) {
+                if (deleteNodeFromTree(child, targetId)) return true;
+            }
+            return false;
+        }
+
+        function confirmModal() {
+            const modal = document.getElementById('modal-overlay');
+            const mode = modal.dataset.mode;
+            const value = document.getElementById('node-value-input').value.trim() || `Node ${nextId}`;
+
+            if (mode === 'add') {
+                const position = modal.dataset.position;
+                const parentId = parseInt(modal.dataset.parentId);
+
+                console.log('Adding child to parent', parentId, 'position', position);
+                const parent = findNodeInTree(rootData, parentId);
+
+                if (!parent) {
+                    showToast('Родитель не найден (ID: ' + parentId + ')', 'error');
+                    console.error('Parent not found. rootData:', rootData, 'looking for:', parentId);
+                    closeModal();
+                    return;
+                }
+                if (!parent.children) parent.children = [];
+
+                const existingAtPos = parent.children.find(c => c.position === position);
+                if (existingAtPos) {
+                    showToast(`Узел уже имеет ${position === 'left' ? 'левого' : 'правого'} потомка`, 'warning');
+                    closeModal();
+                    return;
+                }
+
+                const newNode = {
+                    id: nextId++,
+                    value: value,
+                    children: [],
+                    position: position
+                };
+                parent.children.push(newNode);
+                parent.children.sort((a, b) => {
+                    if (a.position === 'left' && b.position !== 'left') return -1;
+                    if (a.position !== 'left' && b.position === 'left') return 1;
+                    return a.id - b.id;
+                });
+
+                currentTree = d3.hierarchy(rootData);
+                updateStats();
+                renderTree();
+                showToast('Узел добавлен', 'success');
+
+            } else if (mode === 'edit' || mode === 'edit-inline') {
+                const targetId = parseInt(modal.dataset.targetId);
+                const node = findNodeInTree(rootData, targetId);
+                if (node) {
+                    node.value = value;
+                    currentTree = d3.hierarchy(rootData);
+                    renderTree();
+                    showToast('Значение обновлено', 'success');
+                }
+            } else if (mode === 'new-tree') {
+                rootData = { id: nextId++, value: value, children: [] };
+                rawData = [{id: rootData.id, parent_id: null, value: rootData.value}];
+                currentTree = d3.hierarchy(rootData);
+                updateStats();
+                renderTree();
+                document.getElementById('empty-state').style.display = 'none';
+                document.getElementById('tree-info-panel').style.display = 'block';
+                document.getElementById('btn-export-json').disabled = false;
+                document.getElementById('btn-export-sql').disabled = false;
+                showToast('Новое дерево создано', 'success');
+            }
+
+            closeModal();
+        }
+
+        function closeModal() {
+            document.getElementById('modal-overlay').classList.remove('active');
+            document.getElementById('node-value-input').value = '';
+        }
+
+        function findNodeInTree(root, id) {
+            if (!root) return null;
+            if (root.id === id) return root;
+            if (root.children) {
+                for (const child of root.children) {
+                    const found = findNodeInTree(child, id);
+                    if (found) return found;
+                }
+            }
+            return null;
+        }
+
+        function createNewTree() {
+            const modal = document.getElementById('modal-overlay');
+            document.getElementById('modal-title').textContent = 'Создать новое дерево';
+            document.getElementById('node-value-input').value = 'Root';
+            modal.classList.add('active');
+            modal.dataset.mode = 'new-tree';
+            document.getElementById('node-value-input').focus();
+        }
+
+        function clearAll() {
+            //if (!rootData) return;
+            if (!confirm('Очистить текущее дерево?')) return;
+            rootData = null;
+            currentTree = null;
+            rawData = [];
+            selectedNodeId = null;
+            nextId = 1;
+            g.selectAll('*').remove();
+            document.getElementById('empty-state').style.display = 'flex';
+            document.getElementById('tree-info-panel').style.display = 'none';
+            document.getElementById('btn-export-json').disabled = true;
+            document.getElementById('btn-export-sql').disabled = true;
+            showToast('Холст очищен', 'info');
+        }
+
+        function updateStats() {
+            if (!currentTree) return;
+            const descendants = currentTree.descendants();
+            const depth = currentTree.height;
+            descendants.forEach(d => {
+                const lh = d.children && d.children[0] ? d.children[0].height : -1;
+                const rh = d.children && d.children[1] ? d.children[1].height : -1;
+            });
+            document.getElementById('stat-nodes').textContent = descendants.length;
+            document.getElementById('stat-depth').textContent = depth;
+        }
+
+        // Сохранение в JSON.
+        function exportJSON() {
+            if (!rootData) return;
+            const blob = new Blob([JSON.stringify(rootData, null, 2)], { type: 'application/json' });
+            downloadFile(blob, 'tree_export.json');
+            showToast('JSON экспортирован', 'success');
+        }
+
+        function treeToAdjacencyFlat(node, parentId, result) {
+            if (!result) result = [];
+            result.push({ id: node.id, parent_id: parentId || null, value: node.value });
+            if (node.children) {
+                node.children.forEach(child => treeToAdjacencyFlat(child, node.id, result));
+            }
+            return result;
+        }
+
+        // Сохранение в БД.
+        function exportSQL() {
+            if (!rootData) return;
+            document.getElementById('save-modal-overlay').classList.add('active');
+        }
+
+        function closeSaveModal() {
+            document.getElementById('save-modal-overlay').classList.remove('active');
+        }
+
+        async function confirmSaveToDB() {
+            const tableName = document.getElementById('save-table-name').value.trim() || 'binary_tree';
+            try {
+                await ensureSQL();
+                const newDb = new SQL.Database();
+                let rows;
+
+                newDb.exec(`CREATE TABLE ${tableName} (id INTEGER PRIMARY KEY, parent_id INTEGER, value TEXT, FOREIGN KEY (parent_id) REFERENCES ${tableName}(id))`);
+                rows = treeToAdjacencyFlat(rootData);
+                const stmt = newDb.prepare(`INSERT INTO ${tableName} (id, parent_id, value) VALUES (?, ?, ?)`);
+                rows.forEach(r => stmt.run([r.id, r.parent_id, r.value]));
+                stmt.free();
+
+                const binaryArray = newDb.export();
+                const blob = new Blob([binaryArray], { type: 'application/octet-stream' });
+                downloadFile(blob, `${tableName}.db`);
+                showToast(`Сохранено: ${rows.length} записей`, 'success');
+                closeSaveModal();
+            } catch (err) {
+                showToast('Ошибка сохранения: ' + err.message, 'error');
+                console.error(err);
+            }
+        }
+
+        function downloadFile(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Элементы интерактива с деревом.
+        function zoomIn() { svg.transition().call(zoomBehavior.scaleBy, 1.3); }
+        function zoomOut() { svg.transition().call(zoomBehavior.scaleBy, 0.7); }
+        function resetZoom() { if (initialTransform) svg.transition().call(zoomBehavior.transform, initialTransform); }
+
+        // Всплывающие логи.
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.animation = 'fadeOut 0.3s ease forwards';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        document.getElementById('tree-svg').addEventListener('contextmenu', e => e.preventDefault());
+    </script>
+</body>
+</html>
